@@ -1,0 +1,4 @@
+{
+  "type": "patch",
+  "description": "Include the model and call_args in LLM cache keys so changing the model does not return cached responses from the old one."
+}

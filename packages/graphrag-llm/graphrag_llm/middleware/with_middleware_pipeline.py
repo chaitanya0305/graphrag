@@ -3,7 +3,7 @@
 
 """Wraps model functions in middleware pipeline."""
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from graphrag_llm.middleware.with_cache import with_cache
 from graphrag_llm.middleware.with_errors_for_testing import with_errors_for_testing
@@ -137,7 +137,7 @@ def with_middleware_pipeline(
             async_middleware=async_model_fn,
             request_type=request_type,
             cache=cache,
-            cache_key_creator=cache_key_creator,
+            cache_key_creator=_with_model_args(cache_key_creator, model_config),
         )
 
     if metrics_processor:
@@ -152,3 +152,25 @@ def with_middleware_pipeline(
     )
 
     return (model_fn, async_model_fn)
+
+
+def _with_model_args(
+    cache_key_creator: "CacheKeyCreator", model_config: "ModelConfig"
+) -> "CacheKeyCreator":
+    """Add the model and the configured call_args to the cache key input.
+
+    These are added to every request by the base model functions, after the
+    cache middleware has run, so they are not part of the request kwargs.
+    Without them, requests to different models or with different call_args
+    share cache entries.
+    """
+    model = model_config.azure_deployment_name or model_config.model
+    model_args: dict[str, Any] = {
+        "model": f"{model_config.model_provider}/{model}",
+        **model_config.call_args,
+    }
+
+    def _cache_key_creator(input_args: dict[str, Any]) -> str:
+        return cache_key_creator({**model_args, **input_args})
+
+    return _cache_key_creator
