@@ -234,10 +234,12 @@ class GlobalSearch(BaseSearch[GlobalContextBuilder]):
                 .add_user_message(query)
             )
 
+            # json_mode=True already puts this key in llm_kwargs, so set it only
+            # once to avoid passing the same keyword argument twice
+            llm_kwargs.setdefault("response_format_json_object", True)
             async with self.semaphore:
                 model_response = await self.model.completion_async(
                     messages=messages_builder.build(),
-                    response_format_json_object=True,
                     **llm_kwargs,
                 )
                 search_response = await gather_completion_response_async(model_response)

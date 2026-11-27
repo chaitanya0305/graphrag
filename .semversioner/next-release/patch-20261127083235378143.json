@@ -1,0 +1,4 @@
+{
+  "type": "patch",
+  "description": "Fix global search map step failing with a duplicate keyword argument when json_mode is enabled."
+}
