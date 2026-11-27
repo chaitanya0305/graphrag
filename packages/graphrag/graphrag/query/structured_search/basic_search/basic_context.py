@@ -63,12 +63,17 @@ class BasicSearchContext(BasicContextBuilder):
                 k=k,
             )
 
-            text_unit_ids = {t.document.id for t in related_texts}
-            text_units_filtered = []
+            # keep the similarity order so the token budget drops the least
+            # relevant text units first
+            text_units_by_id = {t.id: t for t in self.text_units or []}
+            text_unit_ids = dict.fromkeys(t.document.id for t in related_texts)
             text_units_filtered = [
-                {text_id_col: t.short_id, text_col: t.text}
-                for t in self.text_units or []
-                if t.id in text_unit_ids
+                {
+                    text_id_col: text_units_by_id[id].short_id,
+                    text_col: text_units_by_id[id].text,
+                }
+                for id in text_unit_ids
+                if id in text_units_by_id
             ]
             related_text_df = pd.DataFrame(text_units_filtered)
         else:

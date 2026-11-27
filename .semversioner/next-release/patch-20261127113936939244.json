@@ -1,0 +1,4 @@
+{
+  "type": "patch",
+  "description": "Keep vector similarity order in basic search context so the token limit drops the least relevant text units."
+}
