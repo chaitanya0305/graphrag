@@ -216,8 +216,15 @@ class DRIFTSearch(BaseSearch[DRIFTSearchContextBuilder]):
 
         start_time = time.perf_counter()
 
+        # Only continue from the stored state if it belongs to this query.
+        # Otherwise a reused engine would answer from a previous query's actions.
+        query_state = self.query_state
+        if DriftAction(query=query) not in query_state.graph:
+            query_state = QueryState()
+            self.query_state = query_state
+
         # Check if query state is empty
-        if not self.query_state.graph:
+        if not query_state.graph:
             # Prime the search with the primer
             primer_context, token_ct = await self.context_builder.build_context(query)
             llm_calls["build_context"] = token_ct["llm_calls"]
@@ -233,14 +240,14 @@ class DRIFTSearch(BaseSearch[DRIFTSearchContextBuilder]):
 
             # Package response into DriftAction
             init_action = self._process_primer_results(query, primer_response)
-            self.query_state.add_action(init_action)
-            self.query_state.add_all_follow_ups(init_action, init_action.follow_ups)
+            query_state.add_action(init_action)
+            query_state.add_all_follow_ups(init_action, init_action.follow_ups)
 
         # Main loop
         epochs = 0
         llm_call_offset = 0
         while epochs < self.context_builder.config.n_depth:
-            actions = self.query_state.rank_incomplete_actions()
+            actions = query_state.rank_incomplete_actions()
             if len(actions) == 0:
                 logger.debug("No more actions to take. Exiting DRIFT loop.")
                 break
@@ -258,20 +265,20 @@ class DRIFTSearch(BaseSearch[DRIFTSearchContextBuilder]):
 
             # Update query state
             for action in results:
-                self.query_state.add_action(action)
-                self.query_state.add_all_follow_ups(action, action.follow_ups)
+                query_state.add_action(action)
+                query_state.add_all_follow_ups(action, action.follow_ups)
             epochs += 1
 
         t_elapsed = time.perf_counter() - start_time
 
         # Calculate token usage
-        token_ct = self.query_state.action_token_ct()
+        token_ct = query_state.action_token_ct()
         llm_calls["action"] = token_ct["llm_calls"]
         prompt_tokens["action"] = token_ct["prompt_tokens"]
         output_tokens["action"] = token_ct["output_tokens"]
 
         # Package up context data
-        response_state, context_data, context_text = self.query_state.serialize(
+        response_state, context_data, context_text = query_state.serialize(
             include_context=True
         )
 
