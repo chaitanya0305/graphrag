@@ -1,0 +1,4 @@
+{
+  "type": "patch",
+  "description": "Include extracted claims in the community report context."
+}

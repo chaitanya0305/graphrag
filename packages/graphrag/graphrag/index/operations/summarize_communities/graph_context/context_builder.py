@@ -147,12 +147,18 @@ def _prepare_reports_at_level(
 
     # Add ALL_CONTEXT column
     # Ensure schemas.CLAIM_DETAILS exists with the correct length
-    # Merge claim details if available
+    # Merge claim details if available, collected into one list per node
+    # (sort_context only reads claim details given as a list)
     if claim_df is not None:
+        node_claims_df = (
+            level_claim_df
+            .groupby(schemas.CLAIM_SUBJECT)
+            .agg({schemas.CLAIM_DETAILS: list})
+            .reset_index()
+            .rename(columns={schemas.CLAIM_SUBJECT: schemas.TITLE})
+        )
         merged_node_df = merged_node_df.merge(
-            level_claim_df.loc[
-                :, [schemas.CLAIM_SUBJECT, schemas.CLAIM_DETAILS]
-            ].rename(columns={schemas.CLAIM_SUBJECT: schemas.TITLE}),
+            node_claims_df,
             on=schemas.TITLE,
             how="left",
         )
