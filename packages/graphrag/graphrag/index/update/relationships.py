@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from graphrag.data_model.schemas import RELATIONSHIPS_FINAL_COLUMNS
+from graphrag.graphs.compute_degree import compute_degree
 
 
 def _update_and_merge_relationships(
@@ -67,20 +68,47 @@ def _update_and_merge_relationships(
     # Force the result into a DataFrame
     final_relationships: pd.DataFrame = pd.DataFrame(aggregated)
 
-    # Recalculate target and source degrees
-    final_relationships["source_degree"] = final_relationships.groupby("source")[
-        "target"
-    ].transform("count")
-    final_relationships["target_degree"] = final_relationships.groupby("target")[
-        "source"
-    ].transform("count")
-
-    # Recalculate the combined_degree of the relationships (source degree + target degree)
-    final_relationships["combined_degree"] = (
-        final_relationships["source_degree"] + final_relationships["target_degree"]
+    # Recalculate the combined_degree of the relationships on the merged graph
+    final_relationships["combined_degree"] = _combined_degree(
+        final_relationships, _degree_map(final_relationships)
     )
 
     return final_relationships.loc[
         :,
         RELATIONSHIPS_FINAL_COLUMNS,
     ]
+
+
+def _update_graph_degrees(
+    entities: pd.DataFrame, relationships: pd.DataFrame
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Recompute entity degree and relationship combined_degree on the merged graph.
+
+    Uses the same definition as a full index run (finalize_graph): a node's
+    degree is its number of distinct undirected neighbors, and an edge's
+    combined_degree is the sum of its endpoints' degrees.
+    """
+    degree_map = _degree_map(relationships)
+    entities = entities.copy()
+    relationships = relationships.copy()
+    entities["degree"] = entities["title"].map(degree_map).fillna(0).astype(int)
+    relationships["combined_degree"] = _combined_degree(relationships, degree_map)
+    return entities, relationships
+
+
+def _degree_map(relationships: pd.DataFrame) -> dict[str, int]:
+    """Map each node title to its undirected degree."""
+    if relationships.empty:
+        return {}
+    degree_df = compute_degree(relationships)
+    return dict(zip(degree_df["title"], degree_df["degree"], strict=True))
+
+
+def _combined_degree(
+    relationships: pd.DataFrame, degree_map: dict[str, int]
+) -> pd.Series:
+    """Sum the degrees of each relationship's source and target."""
+    return (
+        relationships["source"].map(degree_map).fillna(0)
+        + relationships["target"].map(degree_map).fillna(0)
+    ).astype(int)

@@ -21,7 +21,10 @@ from graphrag.index.run.utils import get_update_table_providers
 from graphrag.index.typing.context import PipelineRunContext
 from graphrag.index.typing.workflow import WorkflowFunctionOutput
 from graphrag.index.update.entities import _group_and_resolve_entities
-from graphrag.index.update.relationships import _update_and_merge_relationships
+from graphrag.index.update.relationships import (
+    _update_and_merge_relationships,
+    _update_graph_degrees,
+)
 from graphrag.index.workflows.extract_graph import get_summarized_entities_relationships
 
 logger = logging.getLogger(__name__)
@@ -84,6 +87,12 @@ async def _update_entities_and_relationships(
 
     merged_relationships_df = filter_orphan_relationships(
         merged_relationships_df, merged_entities_df
+    )
+
+    # entity degree and combined_degree must reflect the merged graph, not
+    # the previous or delta index
+    merged_entities_df, merged_relationships_df = _update_graph_degrees(
+        merged_entities_df, merged_relationships_df
     )
 
     summarization_model_config = config.get_completion_model_config(

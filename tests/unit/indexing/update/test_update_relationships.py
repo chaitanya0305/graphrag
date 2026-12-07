@@ -13,8 +13,10 @@ import pytest
 from graphrag.index.operations.extract_graph.utils import (
     filter_orphan_relationships,
 )
+from graphrag.index.update.entities import _group_and_resolve_entities
 from graphrag.index.update.relationships import (
     _update_and_merge_relationships,
+    _update_graph_degrees,
 )
 
 
@@ -226,3 +228,91 @@ class TestUpdatePathOrphanFiltering:
         surviving_pairs = set(zip(filtered["source"], filtered["target"], strict=True))
         assert ("A", "REMOVED") not in surviving_pairs
         assert len(filtered) >= 1
+
+
+class TestUpdateGraphDegrees:
+    """Degrees after an incremental merge must match a full index of the merged graph."""
+
+    @staticmethod
+    def _merge():
+        # previous index: A-B, A-C ; delta index: D-A, D-E
+        old_entities = pd.DataFrame([
+            _finalized_entity_row("A", entity_id="a", human_readable_id=0, degree=2),
+            _finalized_entity_row("B", entity_id="b", human_readable_id=1),
+            _finalized_entity_row("C", entity_id="c", human_readable_id=2),
+        ])
+        delta_entities = pd.DataFrame([
+            _finalized_entity_row("A", entity_id="a2", human_readable_id=0),
+            _finalized_entity_row("D", entity_id="d", human_readable_id=1, degree=2),
+            _finalized_entity_row("E", entity_id="e", human_readable_id=2),
+        ])
+        old_relationships = pd.DataFrame([
+            _finalized_relationship_row("A", "B", relationship_id="r1"),
+            _finalized_relationship_row("A", "C", relationship_id="r2"),
+        ])
+        delta_relationships = pd.DataFrame([
+            _finalized_relationship_row("D", "A", relationship_id="r3"),
+            _finalized_relationship_row("D", "E", relationship_id="r4"),
+        ])
+        entities, _ = _group_and_resolve_entities(old_entities, delta_entities)
+        relationships = _update_and_merge_relationships(
+            old_relationships, delta_relationships
+        )
+        return entities, relationships
+
+    @staticmethod
+    def _combined(relationships: pd.DataFrame) -> dict:
+        return {
+            (s, t): d
+            for s, t, d in zip(
+                relationships["source"],
+                relationships["target"],
+                relationships["combined_degree"],
+                strict=True,
+            )
+        }
+
+    def test_merge_combined_degree_uses_undirected_node_degree(self):
+        """combined_degree counts edges where a node is source or target."""
+        _, relationships = self._merge()
+
+        assert self._combined(relationships) == {
+            ("A", "B"): 4,
+            ("A", "C"): 4,
+            ("D", "A"): 5,
+            ("D", "E"): 3,
+        }
+
+    def test_entity_degree_recomputed_on_merged_graph(self):
+        """An entity gaining edges in the delta gets its merged degree."""
+        entities, relationships = self._merge()
+        entities, relationships = _update_graph_degrees(entities, relationships)
+
+        degrees = dict(zip(entities["title"], entities["degree"], strict=True))
+        assert degrees == {"A": 3, "B": 1, "C": 1, "D": 2, "E": 1}
+        assert self._combined(relationships)["D", "A"] == 5
+
+    def test_degrees_reflect_orphan_filtering(self):
+        """Degrees are computed on the relationships that survive filtering."""
+        entities, relationships = self._merge()
+        entities = entities[entities["title"] != "E"]
+        relationships = filter_orphan_relationships(relationships, entities)
+        entities, relationships = _update_graph_degrees(entities, relationships)
+
+        degrees = dict(zip(entities["title"], entities["degree"], strict=True))
+        assert degrees == {"A": 3, "B": 1, "C": 1, "D": 1}
+        assert self._combined(relationships) == {
+            ("A", "B"): 4,
+            ("A", "C"): 4,
+            ("D", "A"): 4,
+        }
+
+    def test_entity_without_relationships_gets_zero_degree(self):
+        """Isolated entities get degree 0 instead of a stale value."""
+        entities = pd.DataFrame([_finalized_entity_row("A", degree=7)])
+        relationships = pd.DataFrame(
+            columns=list(_finalized_relationship_row("A", "B").keys())
+        )
+        entities, _ = _update_graph_degrees(entities, relationships)
+
+        assert entities["degree"].tolist() == [0]

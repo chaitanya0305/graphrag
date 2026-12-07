@@ -1,0 +1,4 @@
+{
+  "type": "patch",
+  "description": "Recompute entity degree and relationship combined_degree on the merged graph during incremental updates."
+}
