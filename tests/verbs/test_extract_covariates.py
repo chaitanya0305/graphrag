@@ -32,6 +32,8 @@ async def test_extract_covariates():
     config = get_default_graphrag_config()
     config.extract_claims.enabled = True
     config.extract_claims.description = "description"
+    # one mock response per text unit; gleaning would add a second copy of each claim
+    config.extract_claims.max_gleanings = 0
     llm_settings = config.get_completion_model_config(
         config.extract_claims.completion_model_id
     )

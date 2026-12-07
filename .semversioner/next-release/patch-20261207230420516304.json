@@ -1,0 +1,4 @@
+{
+  "type": "patch",
+  "description": "Keep claims returned by extract_claims gleaning passes and skip empty claim records."
+}

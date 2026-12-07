@@ -160,7 +160,7 @@ class ClaimExtractor:
                 if response.content != "Y":
                     break
 
-        return self._parse_claim_tuples(results)
+        return self._parse_claim_tuples(claims)
 
     def _parse_claim_tuples(self, claims: str) -> list[dict[str, Any]]:
         """Parse claim tuples."""
@@ -173,10 +173,19 @@ class ClaimExtractor:
             claims.strip().removesuffix(COMPLETION_DELIMITER).split(RECORD_DELIMITER)
         )
         for claim in claims_values:
-            claim = claim.strip().removeprefix("(").removesuffix(")")
+            claim = (
+                claim
+                .strip()
+                .removesuffix(COMPLETION_DELIMITER)
+                .strip()
+                .removeprefix("(")
+                .removesuffix(")")
+                .strip()
+            )
 
-            # Ignore the completion delimiter
-            if claim == COMPLETION_DELIMITER:
+            # Ignore empty records, e.g. a response (or gleaning) that only
+            # contains the completion delimiter because no claims were found
+            if not claim:
                 continue
 
             claim_fields = claim.split(TUPLE_DELIMITER)
